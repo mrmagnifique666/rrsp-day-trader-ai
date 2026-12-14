@@ -4,7 +4,7 @@ Paper-only intraday research platform for a Canadian self-directed RRSP. Version
 
 ## Run locally
 
-Requirements: Python 3.11+, Node.js 20+, market-data account/key for real scans.
+Requirements: Python 3.11+, Node.js 20+, market-data account/key for real scans. On Windows, run `scripts/setup-local.bat`, review `.env`, then `scripts/start-local.bat`.
 
 1. Install dependencies:
 
