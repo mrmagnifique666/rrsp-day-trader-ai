@@ -10,9 +10,9 @@ from .models import Bar
 from .risk import size_cash_long
 
 ET = ZoneInfo("America/Toronto")
-FEE_BPS_PER_SIDE = 1.0
+FEE_BPS_PER_SIDE = settings.commission_bps_per_side
 SLIPPAGE_BPS_PER_SIDE = 5.0
-FX_BPS_PER_SIDE = 50.0
+FX_BPS_PER_SIDE = settings.fx_conversion_bps_per_side
 
 
 def _regular_bars_for_latest_session(bars: list[Bar]) -> list[Bar]:

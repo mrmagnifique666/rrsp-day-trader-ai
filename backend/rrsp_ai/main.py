@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -14,9 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import settings
+from .continuous import enqueue_paper_setups, finalize_continuous_session, monitor_paper_session
 from .database import analysis_for_session, connect, dashboard_summary, history, init_db, latest_analysis, list_reports, open_orders, active_positions, outcomes_for_run, save_analysis
-from .backtest import replay_session
 from .execution import cancel_open_orders, simulate_intraday_trade
+from .learning import evaluate_learning, load_active_model, refresh_learning
 from .marketdata import MarketDataError, TwelveDataProvider, quote_age_seconds
 from .reporting import build_daily_report, persist_daily_report
 from .risk import daily_loss_halt
@@ -26,7 +28,7 @@ from .universe import load_universe
 
 log = logging.getLogger("rrsp_ai")
 ET = ZoneInfo("America/Toronto")
-app = FastAPI(title="RRSP DAY TRADER AI", version="0.1.0", description="Local paper-trading research platform; no live order routes.")
+app = FastAPI(title="RRSP DAY TRADER AI", version="0.3.0", description="Local paper-trading research platform; no live order routes.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -50,12 +52,17 @@ def local_session_date(after_hours: bool = False) -> date:
 def scan_and_store(label: str = "manual") -> dict[str, Any]:
     provider = provider_or_none()
     instruments = load_universe()
-    result = screen_market(provider, instruments, settings)
+    learned_model=load_active_model()
+    result = screen_market(provider, instruments, settings, learned_model=learned_model)
     session_date = local_session_date(after_hours=label == "after_hours_next_session")
     run_id = str(uuid.uuid4())
-    run = {"id":run_id,"session_date":session_date.isoformat(),"created_at":datetime.now(timezone.utc).isoformat(),"status":result["status"],"source":provider.name if provider else "unconfigured","strategy_version":"1.0.0","assumptions":result.get("assumptions",{}),"quality":result.get("quality",{}) | {"block_reason":result.get("block_reason"),"scheduler_label":label}}
+    run = {"id":run_id,"session_date":session_date.isoformat(),"created_at":datetime.now(timezone.utc).isoformat(),"status":result["status"],"source":provider.name if provider else "unconfigured","strategy_version":result.get("assumptions",{}).get("strategy_version","1.1.0"),"assumptions":result.get("assumptions",{}),"quality":result.get("quality",{}) | {"block_reason":result.get("block_reason"),"scheduler_label":label}}
     save_analysis(run, result.get("candidates", []))
-    return {**run, **result}
+    paper_setups={"queued":0,"status":"no_verified_candidates"}
+    now_et=datetime.now(ET)
+    if result.get("candidates") and session_date==now_et.date() and now_et.time()<datetime.strptime("15:30","%H:%M").time() and label!="after_hours_next_session":
+        paper_setups=enqueue_paper_setups(run_id,session_date.isoformat(),result["candidates"],provider,settings)
+    return {**run, **result, "paper_setups":paper_setups}
 
 
 def create_report(label: str = "manual", session_date: str | None = None, replay_data: dict[str,Any] | None = None) -> dict[str, Any]:
@@ -71,7 +78,8 @@ def create_report(label: str = "manual", session_date: str | None = None, replay
     ten_k_passes = sum(bool(x.get("fill_test",{}).get("passed")) for x in outcomes)
     candidate_count = len((run or {}).get("opportunities", []))
     replay_summary={k:replay_data.get(k) for k in ("status","portfolio_slots_used","portfolio_slot_limit","capital_allocation_assumption")} if replay_data else {}
-    report = build_daily_report(current_date, settings.starting_capital_cad, trades, len(positions), len(orders), data_quality, assumptions | {"report_trigger":label,"candidate_outcomes":outcomes,"replay_summary":replay_summary}, candidate_count, ten_k_tested, ten_k_passes)
+    learning_summary=evaluate_learning(history(5000))
+    report = build_daily_report(current_date, settings.starting_capital_cad, trades, len(positions), len(orders), data_quality, assumptions | {"report_trigger":label,"candidate_outcomes":outcomes,"replay_summary":replay_summary,"learning_summary":learning_summary}, candidate_count, ten_k_tested, ten_k_passes)
     with connect() as db:
         payload = persist_daily_report(report, (run or {}).get("id"), db)
     return payload
@@ -112,8 +120,8 @@ def eod_liquidate() -> dict[str, Any]:
                 exit_price = float(bid)
                 gross_local = (exit_price - float(trade["entry_price"])) * qty
                 gross_cad = gross_local * fx
-                fee_cad = exit_price * qty * 1 / 10000 * fx
-                if trade["currency"] == "USD": fee_cad += exit_price * qty * fx * 50 / 10000
+                fee_cad = exit_price * qty * settings.commission_bps_per_side / 10000 * fx
+                if trade["currency"] == "USD": fee_cad += exit_price * qty * fx * settings.fx_conversion_bps_per_side / 10000
                 total_fees = float(trade["fees"] or 0) + fee_cad
                 net = gross_cad - total_fees
                 db.execute("UPDATE trades SET exit_price=?,exit_time=?,exit_reason='forced_eod_liquidation',gross_pnl=?,fees=?,net_pnl=?,return_pct=?,status='closed' WHERE id=?",(exit_price,now,gross_cad,total_fees,net,net/(float(trade['entry_price'])*qty*fx)*100 if qty else 0,trade["id"]))
@@ -126,19 +134,27 @@ def eod_liquidate() -> dict[str, Any]:
 
 
 async def scheduled_scan(label: str) -> None:
-    result = scan_and_store(label)
-    log.info("Scheduled scan %s: %s candidates=%s block=%s", label, result["status"], len(result["candidates"]), result.get("block_reason"))
+    result=await asyncio.to_thread(scan_and_store,label)
+    log.info("Scheduled scan %s: %s candidates=%s block=%s paper_orders=%s",label,result["status"],len(result["candidates"]),result.get("block_reason"),result.get("paper_setups",{}).get("queued",0))
 
 async def scheduled_eod(label: str) -> None:
-    log.info("Scheduled EOD %s: %s", label, eod_liquidate())
+    result=await asyncio.to_thread(eod_liquidate)
+    log.info("Scheduled EOD %s: %s",label,result)
 
 async def scheduled_report(label: str) -> None:
     session_date=datetime.now(ET).date().isoformat()
-    replay=replay_session(provider_or_none(),session_date)
-    report=create_report(label,session_date,replay)
-    log.info("Scheduled report %s: replay=%s fill10k=%s/%s status=%s",label,replay.get("status"),replay.get("ten_k_fill_passes"),replay.get("ten_k_fill_tested"),report.get("status"))
+    replay=await asyncio.to_thread(finalize_continuous_session,provider_or_none(),session_date,settings)
+    learned=await asyncio.to_thread(refresh_learning)
+    replay["learning_update"]=learned
+    report=await asyncio.to_thread(create_report,label,session_date,replay)
+    log.info("Scheduled report %s: paper=%s fills=%s/%s closed=%s learn=%s status=%s",label,replay.get("status"),replay.get("ten_k_fill_passes"),replay.get("ten_k_fill_tested"),replay.get("paper_trades_closed"),learned.get("model_status"),report.get("status"))
 
-scheduler = DailyScheduler(scheduled_scan, scheduled_eod, scheduled_report)
+async def scheduled_monitor(label: str) -> None:
+    result=await asyncio.to_thread(monitor_paper_session,provider_or_none(),settings)
+    if result.get("fills") or result.get("exits") or result.get("warnings"):
+        log.info("Paper monitor %s: fills=%s exits=%s warnings=%s",label,len(result.get("fills",[])),len(result.get("exits",[])),len(result.get("warnings",[])))
+
+scheduler = DailyScheduler(scheduled_scan, scheduled_eod, scheduled_report, scheduled_monitor)
 
 @app.on_event("startup")
 async def startup():
@@ -153,17 +169,32 @@ async def shutdown():
 @app.get("/api/health")
 def health():
     cal = market_closes(datetime.now(ET).date())
-    return {"ok":True,"app":"RRSP DAY TRADER AI","version":"0.1.0","mode":"paper_only","live_orders_enabled":False,"database":"sqlite","calendar_available":bool(cal) or datetime.now(ET).weekday() >= 5}
+    return {"ok":True,"app":"RRSP DAY TRADER AI","version":"0.3.0","mode":"paper_only","live_orders_enabled":False,"database":"sqlite","calendar_available":bool(cal) or datetime.now(ET).weekday() >= 5}
 
 @app.get("/api/status")
 def status():
     provider = provider_or_none()
     now = datetime.now(ET)
-    return {"mode":"PAPER SIMULATION","live_trading":False,"live_orders_enabled":False,"provider":provider.name if provider else "Not configured","api_key_configured":bool(settings.market_data_api_key),"license_confirmed":settings.market_data_license_confirmed,"data_state":"READY FOR API TESTS" if provider and settings.market_data_license_confirmed else "BLOCKED — feed/key/licence not confirmed","quote_max_age_seconds":settings.max_quote_age_seconds,"starting_capital_cad":settings.starting_capital_cad,"risk_per_trade_pct":settings.risk_per_trade_pct,"max_daily_loss_pct":settings.max_daily_loss_pct,"max_positions":settings.max_positions,"max_participation_pct":settings.max_participation_pct,"scheduler_enabled":settings.scheduler_enabled,"calendar_available":bool(market_closes(now.date())),"local_time":now.isoformat(),"next_session":(next_session(now.date()) or now.date()).isoformat()}
+    return {"mode":"PAPER SIMULATION","live_trading":False,"live_orders_enabled":False,"provider":provider.name if provider else "Not configured","api_key_configured":bool(settings.market_data_api_key),"license_confirmed":settings.market_data_license_confirmed,"data_state":"READY FOR API TESTS" if provider and settings.market_data_license_confirmed else "BLOCKED — feed/key/licence not confirmed","quote_max_age_seconds":settings.max_quote_age_seconds,"starting_capital_cad":settings.starting_capital_cad,"risk_per_trade_pct":settings.risk_per_trade_pct,"max_daily_loss_pct":settings.max_daily_loss_pct,"max_positions":settings.max_positions,"min_position_cad":settings.min_position_cad,"max_position_cad":settings.max_position_cad,"commission_bps_per_side":settings.commission_bps_per_side,"fx_conversion_bps_per_side":settings.fx_conversion_bps_per_side,"max_participation_pct":settings.max_participation_pct,"scheduler_enabled":settings.scheduler_enabled,"calendar_available":bool(market_closes(now.date())),"local_time":now.isoformat(),"next_session":(next_session(now.date()) or now.date()).isoformat()}
 
 @app.get("/api/dashboard")
 def dashboard():
-    return {"account":dashboard_summary(),"analysis":latest_analysis(),"reports":list_reports(10),"positions":active_positions(),"orders":open_orders()}
+    positions=active_positions();provider=provider_or_none()
+    for position in positions:
+        position["mark_price"]=None;position["unrealized_pnl_cad"]=None;position["mark_quality"]="unavailable"
+        if provider is None or not settings.market_data_license_confirmed:continue
+        instrument=next((i for i in load_universe() if i.symbol==position["symbol"] and i.exchange==position["exchange"]),None)
+        if not instrument:continue
+        try:
+            quote=provider.latest_quote(instrument);age=quote_age_seconds(quote.get("timestamp"))
+            if age is None or age>settings.max_quote_age_seconds or not quote.get("bid"):continue
+            ctx=json.loads(position.get("assumptions_json") or "{}")
+            fx=float(ctx.get("fx_to_cad",1.0)) if position["currency"]=="USD" else 1.0
+            position["mark_price"]=float(quote["bid"])
+            position["unrealized_pnl_cad"]=round((float(quote["bid"])-float(position["entry_price"]))*int(position["qty"])*fx,2)
+            position["mark_age_seconds"]=age;position["mark_quality"]="fresh bid; not a confirmed exit"
+        except Exception as exc:position["mark_quality"]=f"unavailable: {exc}"
+    return {"account":dashboard_summary(),"analysis":latest_analysis(),"reports":list_reports(10),"positions":positions,"orders":open_orders()}
 
 @app.get("/api/universe")
 def universe():
@@ -209,17 +240,19 @@ def reports_api(limit: int = 90):
 def eod_api():
     liquidation=eod_liquidate()
     session_date=datetime.now(ET).date().isoformat()
-    replay=replay_session(provider_or_none(),session_date)
-    report=create_report("manual_eod",session_date,replay)
-    return {"liquidation":liquidation,"replay":replay,"report":report}
+    outcomes=finalize_continuous_session(provider_or_none(),session_date,settings)
+    learned=refresh_learning();outcomes["learning_update"]=learned
+    report=create_report("manual_eod",session_date,outcomes)
+    return {"liquidation":liquidation,"outcomes":outcomes,"report":report}
 
-@app.post("/api/session/replay")
-def session_replay_api():
+@app.post("/api/session/finalize")
+def session_finalize_api():
     if not settings.paper_mode: raise HTTPException(403,"Paper mode is required")
     session_date=datetime.now(ET).date().isoformat()
-    replay=replay_session(provider_or_none(),session_date)
-    report=create_report("manual_session_replay",session_date,replay)
-    return {"replay":replay,"report":report}
+    outcomes=finalize_continuous_session(provider_or_none(),session_date,settings)
+    learned=refresh_learning();outcomes["learning_update"]=learned
+    report=create_report("manual_session_finalize",session_date,outcomes)
+    return {"outcomes":outcomes,"report":report}
 
 @app.post("/api/paper/replay/{symbol}")
 def paper_replay(symbol: str):
@@ -243,25 +276,16 @@ def paper_replay(symbol: str):
         age=quote_age_seconds(fx_data.get("timestamp"))
         if age is None or age>settings.max_quote_age_seconds: raise HTTPException(409,"USD/CAD quote is stale")
         fx=float(fx_data["rate"])
-    trade=simulate_intraday_trade(candidate,bars,settings.starting_capital_cad,fx,settings,len(active_positions()))
-    if trade.get("status")=="closed":
-        trade_id=str(uuid.uuid4())
-        entry_dt=datetime.fromisoformat(trade["entry_time"])
-        session=entry_dt.astimezone(ET).date().isoformat()
-        with connect() as db:
-            db.execute("INSERT INTO trades(id,run_id,session_date,symbol,exchange,currency,side,qty,entry_price,exit_price,fees,slippage,gross_pnl,net_pnl,return_pct,entry_time,exit_time,exit_reason,status,assumptions_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(
-                trade_id,run["id"],session,trade["symbol"],trade["exchange"],trade["currency"],trade["side"],trade["qty"],trade["entry_price"],trade["exit_price"],trade["fees_cad"],trade["slippage_bps_per_side"],trade["gross_pnl_cad"],trade["net_pnl_cad"],trade["return_on_deployed_pct"],trade["entry_time"],trade["exit_time"],trade["exit_reason"],trade["status"],json.dumps({"fx_to_cad":fx,"take_profit":candidate["take_profit"],"stop_loss":candidate["stop_loss"],"execution_assumptions":trade})))
-        trade["trade_id"]=trade_id
-    return {"mode":"paper_replay_only","live_order_sent":False,"trade":trade}
+    trade=simulate_intraday_trade(candidate,bars,dashboard_summary()["cash_cad"],fx,settings,len(active_positions()))
+    return {"mode":"isolated_paper_backtest","account_updated":False,"live_order_sent":False,"trade":trade,"note":"This counterfactual replay is not mixed into continuous paper account P&L."}
 
 @app.get("/api/strategy/evaluation")
 def strategy_evaluation():
-    closed=[t for t in history(1000) if t.get("status")=="closed"]
-    n=len(closed)
+    learning=evaluate_learning(history(5000))
+    closed=[t for t in history(5000) if t.get("status")=="closed"]
     wins=[float(t.get("net_pnl") or 0) for t in closed if float(t.get("net_pnl") or 0)>0]
     losses=[float(t.get("net_pnl") or 0) for t in closed if float(t.get("net_pnl") or 0)<=0]
-    total=sum(float(t.get("net_pnl") or 0) for t in closed)
-    return {"strategy_version":"1.0.0","closed_trades":n,"win_rate_pct":round(len(wins)/n*100,2) if n else None,"net_pnl_cad":round(total,2),"average_win_cad":round(sum(wins)/len(wins),2) if wins else None,"average_loss_cad":round(sum(losses)/len(losses),2) if losses else None,"evaluation":"insufficient sample" if n<30 else "descriptive; not a validated predictive model","auto_strategy_changes":False,"disclaimer":"Any suggested parameter change requires walk-forward and out-of-sample validation."}
+    return {**learning,"closed_trades":len(closed),"win_rate_pct":round(len(wins)/len(closed)*100,2) if closed else None,"net_pnl_cad":round(sum(float(t.get("net_pnl") or 0) for t in closed),2),"average_win_cad":round(sum(wins)/len(wins),2) if wins else None,"average_loss_cad":round(sum(losses)/len(losses),2) if losses else None,"evaluation":learning.get("model_status"),"auto_strategy_changes":False,"active_model":bool(load_active_model()),"disclaimer":"Paper-only statistical learning. At least 50 closed trades plus a chronological holdout improvement are required before learned weights affect future paper rankings."}
 
 # Serve the production-built React app from the same local origin when available.
 frontend_dist=Path(__file__).resolve().parents[2]/"frontend"/"dist"

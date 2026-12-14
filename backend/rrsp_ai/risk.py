@@ -25,14 +25,17 @@ def size_cash_long(entry: float, stop: float, cash_cad: float, fx_to_cad: float,
     risk_per_share_cad = (entry - stop) * fx_to_cad
     risk_shares = floor(risk_budget / risk_per_share_cad)
     cash_shares = floor(cash_cad / (entry * fx_to_cad))
-    shares = min(risk_shares, cash_shares)
+    position_cap_shares = floor(cfg.max_position_cad / (entry * fx_to_cad))
+    shares = min(risk_shares, cash_shares, position_cap_shares)
     if max_participation_shares is not None:
         shares = min(shares, max_participation_shares)
     if shares < 1:
-        return RiskDecision(False, 0, 0, 0, "Position size rounds to zero after cash, risk and liquidity limits")
+        return RiskDecision(False, 0, 0, 0, "Position size rounds to zero after cash, risk, position and liquidity limits")
     notional = shares * entry * fx_to_cad
+    if notional < cfg.min_position_cad:
+        return RiskDecision(False, 0, round(notional,2), round(shares*risk_per_share_cad,2), f"Risk-based position C${notional:,.0f} is below C${cfg.min_position_cad:,.0f} minimum")
     max_loss = shares * risk_per_share_cad
-    return RiskDecision(True, shares, round(notional, 2), round(max_loss, 2), "Cash/risk/participation caps passed")
+    return RiskDecision(True, shares, round(notional, 2), round(max_loss, 2), "Cash/risk/position/participation caps passed")
 
 
 def daily_loss_halt(realized_and_unrealized_pnl_cad: float, starting_capital_cad: float, cfg: Settings = settings) -> bool:

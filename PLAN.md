@@ -17,27 +17,27 @@ A local-first, paper-only research and simulation system. It never submits broke
 
 ## Core modules
 
-`backend/rrsp_ai/` — `config`, `database`, `schemas`, `marketdata`, `eligibility`, `screening`, `risk`, `execution`, `scheduler`, `reporting`, `api`.
+`backend/rrsp_ai/` — `config`, `database`, `marketdata`, `eligibility`, `screening`, `technical`, `learning`, `risk`, `execution`, `continuous`, `backtest`, `scheduler`, `reporting`, `api`.
 
 ## Eligibility & risk controls
 
 - Only common shares with verified symbol/exchange identity and a current Finance Canada designated-exchange reference may pass the initial RRSP screen. TSX and TSX Venture (Tiers 1/2), NYSE and Nasdaq are candidate exchange mappings; security qualification can have exceptions, so exchange listing alone is not treated as sufficient legal or broker confirmation.
 - OTC is excluded. Broker-specific RRSP approval remains `unverified` until a real broker/account integration can confirm it.
 - Long-only, unlevered, no derivatives, no margin, no borrow, cash-limited. Price/liquidity, spread, timestamp and impact tests are hard gates.
-- Paper capital defaults to CAD $10,000; USD trades require a separately recorded FX assumption and conversion cost. Position sizing uses a risk budget and max participation; no order is assumed filled merely because a bar touched its price.
+- Paper capital defaults to CAD $10,000; paper position notional is bounded to C$1,000–C$10,000; commission defaults to zero by user assumption. Spread/slippage remain and FX conversion cost is separately configurable. USD trades require a fresh CAD FX assumption. Position sizing uses a risk budget and max participation; no order is assumed filled merely because a bar touched its price.
 - EOD routine cancels open orders first, then closes paper positions only against a fresh executable quote/bar. A missing quote creates an explicit liquidation exception/alert; the app never falsely reports 100% cash.
 
 ## Strategy & evaluation
 
-Pre-open rank is built from prior-session daily bars plus fresh pre-market observations when available: trend/momentum, gap, relative volume, ATR/risk, spread, average dollar volume and expected $10,000 fillability. Entries/stops/targets are deterministic and stored with strategy version and inputs. Intraday replay uses minute bars, conservative slippage/fees, participation limits, and stop-first handling when stop and target both fall within one bar. If minute data or execution evidence is insufficient, results are `unverified`, not counted as wins.
+Pre-open ranking uses completed 1-hour candles for breakout/trend plus 60-hour ADL/CMF close-location-weighted volume proxies, alongside daily history, fresh pre-market quote, spread and 1-minute fillability gates. Stops use 14-hour ATR; targets are 2R. The 60h proxy cannot prove “major-player” accumulation, identify institutions, or establish aggressor-side flow. The API seeds paper stop-entry orders pre-open, monitors them every five minutes against 1m bars/quotes, applies cash/risk/volume limits, and cancels/closes at EOD. A chronological logistic paper model is trained only with >=50 closed outcomes and activates only if its holdout Brier score beats baseline; it never self-enables live execution.
 
-Each daily record preserves: forecast, timestamp/source, candidate rank/reasons, assumptions, fillability checks, simulated orders/fills, fees/slippage, exits, realized P&L, return on deployed capital, rejected opportunities and reasons, EOD cash/position/order invariant, and strategy version. “Learning” is offline walk-forward evaluation and transparent parameter proposals; no silent self-modification or automatic live strategy changes.
+Each daily record preserves forecast, source/time, candidate rank/reasons, assumptions, fillability checks, paper orders/fills, fees/slippage, exits, realized P&L, deployed capital/return, rejected/skipped ideas and reasons, EOD cash/position/order invariant, and strategy version. Validated learning may update the paper ranking model only; it is versioned and cannot enable live execution.
 
 ## Data requirements / known setup dependency
 
 - API key and provider plan that contractually covers consolidated U.S. + Canadian intraday and pre-market data for the intended display/use; a generic/demo/delayed feed is not executable-quality.
 - Current designated-exchange/reference universe; exact symbol/MIC, instrument type, full/unconditional listing status, currency, and broker RRSP eligibility evidence.
-- Timestamped 1-minute OHLCV and preferably NBBO/quote data, daily history, pre/post-market session coverage, halts/actions, and a market calendar. FX for USD-listed names.
+- Timestamped completed 1-hour OHLCV for breakout/ADL/CMF features, 1-minute OHLCV and bid/ask for paper execution checks, daily history, pre/post-market session coverage, halts/actions, and a market calendar. FX for USD-listed names.
 - A supported brokerage/account and explicit API documentation are required before even brokerage paper-trade integration; no brokerage credentials are assumed or stored.
 
 ## Delivery phases

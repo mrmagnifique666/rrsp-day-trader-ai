@@ -24,9 +24,9 @@ CREATE TABLE IF NOT EXISTS opportunities (
  payload_json TEXT NOT NULL, UNIQUE(run_id, symbol, exchange)
 );
 CREATE TABLE IF NOT EXISTS orders (
- id TEXT PRIMARY KEY, run_id TEXT, symbol TEXT NOT NULL, side TEXT NOT NULL,
+ id TEXT PRIMARY KEY, run_id TEXT, symbol TEXT NOT NULL, exchange TEXT NOT NULL DEFAULT '', currency TEXT NOT NULL DEFAULT '', side TEXT NOT NULL,
  requested_shares INTEGER NOT NULL, filled_shares INTEGER NOT NULL DEFAULT 0,
- limit_price REAL, fill_price REAL, status TEXT NOT NULL, reason TEXT NOT NULL,
+ limit_price REAL, fill_price REAL, status TEXT NOT NULL, reason TEXT NOT NULL, order_context_json TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS trades (
@@ -81,8 +81,15 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
 def init_db(path: Path | None = None) -> None:
     with connect(path) as db:
         db.executescript(SCHEMA)
+        order_columns={row[1] for row in db.execute("PRAGMA table_info(orders)").fetchall()}
+        if "order_context_json" not in order_columns:
+            db.execute("ALTER TABLE orders ADD COLUMN order_context_json TEXT NOT NULL DEFAULT '{}'")
+        if "exchange" not in order_columns:
+            db.execute("ALTER TABLE orders ADD COLUMN exchange TEXT NOT NULL DEFAULT ''")
+        if "currency" not in order_columns:
+            db.execute("ALTER TABLE orders ADD COLUMN currency TEXT NOT NULL DEFAULT ''")
         db.execute("INSERT OR IGNORE INTO strategy_versions(version,created_at,config_json,evaluation_json,active) VALUES(?,?,?,?,1)",
-                   ("1.0.0", datetime.now(timezone.utc).isoformat(), json.dumps({"entry":"prior high + 0.1 ATR","stop":"1.2 ATR","target":"2R","max_participation_pct":settings.max_participation_pct,"risk_per_trade_pct":settings.risk_per_trade_pct}), json.dumps({"status":"not_evaluated"})))
+                   ("1.1.0", datetime.now(timezone.utc).isoformat(), json.dumps({"signal_timeframe":"completed 1h bars","flow_proxy":"ADL/CMF","entry":"5-hour breakout/pre-market price","stop":"1.2x 14-hour ATR","target":"2R","max_participation_pct":settings.max_participation_pct,"risk_per_trade_pct":settings.risk_per_trade_pct}), json.dumps({"status":"not_evaluated"})))
 
 
 def save_analysis(run: dict[str, Any], candidates: list[dict[str, Any]], path: Path | None = None) -> None:

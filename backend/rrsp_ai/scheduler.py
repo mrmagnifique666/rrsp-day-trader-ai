@@ -40,8 +40,8 @@ def next_session(after: date) -> date | None:
 
 
 class DailyScheduler:
-    def __init__(self, scan_job: Job, eod_job: Job, report_job: Job):
-        self.scan_job, self.eod_job, self.report_job = scan_job, eod_job, report_job
+    def __init__(self, scan_job: Job, eod_job: Job, report_job: Job, monitor_job: Job | None = None):
+        self.scan_job, self.eod_job, self.report_job, self.monitor_job = scan_job, eod_job, report_job, monitor_job
         self.task: asyncio.Task | None = None
         self._ran: set[str] = set()
 
@@ -74,6 +74,8 @@ class DailyScheduler:
                     await self._call_once(f"{now.date()}:preopen", self.scan_job, "pre_open")
                 earliest_close = min(stamp for _, stamp in closes)
                 latest_close = max(stamp for _, stamp in closes)
+                if self.monitor_job and now.time()>=time(9,30) and now<earliest_close-timedelta(minutes=5) and now.minute%5==0:
+                    await self._call_once(f"{now.date()}:monitor:{now.hour:02d}:{now.minute:02d}",self.monitor_job,"intraday_monitor")
                 if now >= earliest_close - timedelta(minutes=5) and now <= latest_close + timedelta(minutes=3):
                     await self._call_once(f"{now.date()}:eod", self.eod_job, "end_of_day_liquidation")
                 if now >= latest_close + timedelta(minutes=5) and now <= latest_close + timedelta(minutes=25):

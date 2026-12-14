@@ -51,6 +51,11 @@ class Candidate:
     expected_risk_per_share: float
     avg_dollar_volume: float
     relative_volume: float
+    accumulation_score: float
+    flow_label: str
+    cmf_60h: float
+    adl_slope_pct: float
+    hourly_atr: float
     gap_pct: float
     shares_for_10k: int
     fillable_10k: bool
@@ -59,7 +64,8 @@ class Candidate:
     data_quality: str
     reasons: list[str] = field(default_factory=list)
     rejection_reasons: list[str] = field(default_factory=list)
-    strategy_version: str = "1.0.0"
+    strategy_version: str = "1.1.0"
+    learned_probability: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

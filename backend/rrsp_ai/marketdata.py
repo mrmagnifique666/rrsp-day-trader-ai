@@ -14,6 +14,7 @@ class MarketDataError(RuntimeError):
 class MarketDataProvider(Protocol):
     name: str
     def daily_bars(self, instrument: Instrument, outputsize: int = 30) -> list[Bar]: ...
+    def hourly_bars(self, instrument: Instrument, outputsize: int = 100) -> list[Bar]: ...
     def minute_bars(self, instrument: Instrument, outputsize: int = 500) -> list[Bar]: ...
     def latest_quote(self, instrument: Instrument) -> dict: ...
 
@@ -76,6 +77,9 @@ class TwelveDataProvider:
 
     def daily_bars(self, instrument: Instrument, outputsize: int = 30) -> list[Bar]:
         return self._bars(instrument, "1day", outputsize)
+
+    def hourly_bars(self, instrument: Instrument, outputsize: int = 100) -> list[Bar]:
+        return self._bars(instrument, "1h", outputsize)
 
     def minute_bars(self, instrument: Instrument, outputsize: int = 500) -> list[Bar]:
         return self._bars(instrument, "1min", outputsize)
