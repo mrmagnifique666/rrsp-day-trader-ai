@@ -1,0 +1,32 @@
+symbol,name,exchange,currency,security_type,listing_tier,full_listing,qualified_verified,broker_approved,is_leveraged,is_otc,evidence
+RY,Royal Bank of Canada,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+TD,Toronto-Dominion Bank,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+BMO,Bank of Montreal,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+BNS,The Bank of Nova Scotia,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+SHOP,Shopify Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+CNQ,Canadian Natural Resources Limited,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+SU,Suncor Energy Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+ENB,Enbridge Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+CNR,Canadian National Railway Company,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+CP,Canadian Pacific Kansas City Limited,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+WCN,Waste Connections Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+ATD,Alimentation Couche-Tard Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+MFC,Manulife Financial Corporation,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+FTS,Fortis Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+BCE,BCE Inc.,TSX,CAD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+AAPL,Apple Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+MSFT,Microsoft Corporation,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+NVDA,NVIDIA Corporation,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+AMZN,Amazon.com Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+META,Meta Platforms Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+GOOGL,Alphabet Inc. Class A,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+AMD,Advanced Micro Devices Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+AVGO,Broadcom Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+COST,Costco Wholesale Corporation,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+TSLA,Tesla Inc.,NASDAQ,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+JPM,JPMorgan Chase & Co.,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+XOM,Exxon Mobil Corporation,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+CVX,Chevron Corporation,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+WMT,Walmart Inc.,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+CAT,Caterpillar Inc.,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
+UBER,Uber Technologies Inc.,NYSE,USD,Common Stock,,true,true,,false,false,Finance Canada designated-exchange rule; review security exceptions
