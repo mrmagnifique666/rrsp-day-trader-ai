@@ -1,6 +1,6 @@
 # RRSP DAY TRADER AI
 
-Paper-only local intraday platform for a Canadian self-directed RRSP. Version `0.3.0` adds continuous paper setup monitoring, C$1,000–C$10,000 position limits, zero assumed commissions, and a paper-only learning loop; the 1h breakout/ADL/CMF proxy ranks long-only setups while 1m bars monitor execution. React/TypeScript dashboard, FastAPI API and SQLite history; no live brokerage route.
+Paper-only local intraday platform for a Canadian self-directed RRSP. Version `0.4.0` adds continuous paper setup monitoring, C$1,000–C$10,000 position limits, zero assumed commissions, and a paper-only learning loop; the 1h breakout/ADL/CMF proxy ranks long-only setups while 1m bars monitor execution. React/TypeScript dashboard, FastAPI API and SQLite history; no live brokerage route.
 
 ## Run locally
 

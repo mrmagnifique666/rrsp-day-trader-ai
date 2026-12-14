@@ -14,6 +14,9 @@ def build_daily_report(session_date: str, capital_start: float, trades: list[dic
                        ten_k_fill_passes: int = 0, required_candidates: int = 10) -> DailyReport:
     closed = [t for t in trades if t.get("status") == "closed"]
     unfilled = [t for t in trades if t.get("status") in {"unfilled", "rejected"}]
+    candidate_outcomes=assumptions.get("candidate_outcomes",[]) if isinstance(assumptions,dict) else []
+    missed_candidates=sum(1 for o in candidate_outcomes if o.get("status") in {"no_paper_fill","not_selected","data_unavailable","unfilled","rejected"})
+    unfilled_total=len(unfilled)+missed_candidates
     exceptions = [t for t in trades if t.get("status") == "liquidation_exception"]
     deployed = sum(float(t.get("capital_deployed_cad", 0)) for t in closed)
     gross = sum(float(t.get("gross_pnl_cad", 0)) for t in closed)
@@ -36,7 +39,7 @@ def build_daily_report(session_date: str, capital_start: float, trades: list[dic
     if open_positions_eod or exceptions: notes.append(f"EOD liquidation exception: {open_positions_eod} positions remain open or could not be verified closed.")
     if not closed: notes.append("No simulated trade closed; return is not evidence of profitability.")
     summaries = [{k:t.get(k) for k in ("symbol","exchange","currency","qty","entry_price","exit_price","exit_reason","capital_deployed_cad","gross_pnl_cad","fees_cad","net_pnl_cad","return_on_deployed_pct","status","reason","fill_test")} for t in trades]
-    return DailyReport(session_date, status, round(capital_start,2), round(deployed,2), round(gross,2), round(fees,2), round(net,2), round(net/deployed*100,4) if deployed else 0.0, round(net/capital_start*100,4) if capital_start else 0.0, wins, losses, len(unfilled), ten_k_fill_tested, ten_k_fill_passes, open_positions_eod, open_orders_eod, round(cash_eod,2), "verified" if feed_good else "unverified", assumptions, summaries, notes)
+    return DailyReport(session_date, status, round(capital_start,2), round(deployed,2), round(gross,2), round(fees,2), round(net,2), round(net/deployed*100,4) if deployed else 0.0, round(net/capital_start*100,4) if capital_start else 0.0, wins, losses, unfilled_total, ten_k_fill_tested, ten_k_fill_passes, open_positions_eod, open_orders_eod, round(cash_eod,2), "verified" if feed_good else "unverified", assumptions, summaries, notes)
 
 
 def persist_daily_report(report: DailyReport, run_id: str | None, db) -> dict[str, Any]:

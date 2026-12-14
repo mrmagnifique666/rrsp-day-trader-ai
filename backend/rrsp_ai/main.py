@@ -28,7 +28,7 @@ from .universe import load_universe
 
 log = logging.getLogger("rrsp_ai")
 ET = ZoneInfo("America/Toronto")
-app = FastAPI(title="RRSP DAY TRADER AI", version="0.3.0", description="Local paper-trading research platform; no live order routes.")
+app = FastAPI(title="RRSP DAY TRADER AI", version="0.4.0", description="Local paper-trading research platform; no live order routes.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -169,7 +169,7 @@ async def shutdown():
 @app.get("/api/health")
 def health():
     cal = market_closes(datetime.now(ET).date())
-    return {"ok":True,"app":"RRSP DAY TRADER AI","version":"0.3.0","mode":"paper_only","live_orders_enabled":False,"database":"sqlite","calendar_available":bool(cal) or datetime.now(ET).weekday() >= 5}
+    return {"ok":True,"app":"RRSP DAY TRADER AI","version":"0.4.0","mode":"paper_only","live_orders_enabled":False,"database":"sqlite","calendar_available":bool(cal) or datetime.now(ET).weekday() >= 5}
 
 @app.get("/api/status")
 def status():

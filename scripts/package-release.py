@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT=Path(__file__).resolve().parents[1]
 TEMP=Path(os.environ.get("LOCALAPPDATA",str(Path.home()/"AppData"/"Local")))/"Temp"
-OUT=TEMP/"rrsp-day-trader-ai-v0.3.0.zip"
+OUT=TEMP/"rrsp-day-trader-ai-v0.4.0.zip"
 EXCLUDED_DIRS={".git","node_modules","__pycache__",".venv","venv"}
 
 def include(path:Path)->bool:
